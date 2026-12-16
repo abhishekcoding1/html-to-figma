@@ -26,7 +26,7 @@ const sha1 = async (u8) => new Uint8Array(await crypto.subtle.digest('SHA-1', u8
 const hex = (u8) => [...u8].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 /** docs: [{ name, w, h, root, images, fonts }] -> clipboard html, all frames side by side. fontFile: see createShaper. */
-export async function toFigmaClipboard(docs, { fontFile } = {}) {
+export async function toFigmaClipboard(docs, { fontFile, onScene } = {}) {
   const shaper = createShaper(fontFile); let doc = null;
   const blobs = [], changes = [], imageMeta = new Map();
   const addBlob = (bytes) => blobs.push({ bytes }) - 1;
@@ -172,6 +172,7 @@ export async function toFigmaClipboard(docs, { fontFile } = {}) {
     doc = d; await shaper.prepare(d, runs);
     node({ ...d.root, n: d.name, x, y: 0 }, canvas, i, images); x += d.w + GAP;
   }
+  if (onScene) onScene({ nodeChanges: changes, blobs }); // the web version draws its preview from this
   const pasteID = Math.floor(Math.random() * 2 ** 30), fileKey = 'htmltofigmalocal000000';
   const { base64 } = encodeFigmaData({ type: 'NODE_CHANGES', sessionID: 0, ackID: 0, pasteID, pasteFileKey: fileKey, pasteAssetType: 'UNKNOWN', nodeChanges: changes, blobs });
   return composeClipboardHtml(base64, { fileKey, pasteID, dataType: 'scene' });
