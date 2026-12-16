@@ -1,5 +1,6 @@
 // The browser-only version. app.js and image.js talk to /api/...; here the page answers those calls itself, without a server.
 (() => {
+  const RELAY = ''; // the relay that reads website links (a Cloudflare Worker)
   const HERE = new URL('./', location.href), at = (p) => new URL(p, HERE).href, net = window.fetch.bind(window), nap = (ms) => new Promise((r) => setTimeout(r, ms));
   const projects = new Map(), jobs = new Map(), uid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   const MIME = { html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', mp4: 'video/mp4', webm: 'video/webm', txt: 'text/plain; charset=utf-8', xml: 'application/xml', wasm: 'application/wasm' };
@@ -43,12 +44,12 @@
   const until = (p, ms, text) => Promise.race([p, nap(ms).then(() => { throw new Error(text); })]);
   function frame(width, height) {
     const f = document.createElement('iframe'), k = Math.min(1, innerWidth / width, innerHeight / height); f.tabIndex = -1; f.setAttribute('aria-hidden', 'true'); f.title = 'Conversion';
-    f.style.cssText = `position:fixed;left:0;top:0;border:0;width:${width}px;height:${height}px;transform-origin:0 0;transform:scale(${k});opacity:0;pointer-events:none;z-index:-1;color-scheme:normal`; return f;
+    f.style.cssText = `position:fixed;left:0;top:0;border:0;width:${width}px;height:${height}px;transform-origin:0 0;transform:scale(${k});opacity:0;pointer-events:none;z-index:-1;color-scheme:light`; return f;
   }
   // Pictures from other websites: read them when that website allows it.
-  async function fetchBytes(u) {
+  async function fetchBytes(u, ref) {
     for (const cache of ['default', 'reload']) { try { const r = await net(u, { cache, signal: AbortSignal.timeout(20000) }); if (r.ok) { const b = await r.blob(); return { mime: b.type.split(';')[0], b64: await b64(b) }; } } catch { /* try once more past the cache */ } }
-    return null;
+    return RELAY ? (await links()).read(u, ref).catch(() => null) : null;
   }
   async function capturePage({ url, name, width, height, autoLayout, page }) {
     const f = frame(width, height || (width < 600 ? 844 : 900)), own = (u) => new URL(u, location.href).origin === location.origin;
@@ -66,6 +67,13 @@
       if (!doc) throw new Error('The page is empty.');
       doc.page = page; doc.width = width; return doc;
     } finally { f.remove(); }
+  }
+
+  // ---------- a website link ----------
+  let linkTool = null; const links = async () => linkTool || (linkTool = (await import(at('web/remote.mjs'))).createRemote({ relay: RELAY, engine: engineCode, frame }));
+  async function captureLink(t) {
+    const tool = await links(); t.site.page = t.site.page || tool.load(t.site.url); const page = await t.site.page;
+    const doc = await tool.capture(page, { name: t.name, width: t.width, autoLayout: t.autoLayout, bytes: fetchBytes }); doc.page = t.page; doc.width = t.width; return doc;
   }
 
   // ---------- a picture -> a small page of its own, which then goes the same way ----------
@@ -146,7 +154,7 @@
     for (const [i, t] of tasks.entries()) {
       const slot = j.results[i]; slot.state = 'running'; let im = null;
       try {
-        if (t.image) im = await captureImage(t, slot); const doc = im ? im.doc : await capturePage(t); note(doc); await finish(slot, doc, im && im.score);
+        if (t.image) im = await captureImage(t, slot); const doc = im ? im.doc : await (t.site ? captureLink(t) : capturePage(t)); note(doc); await finish(slot, doc, im && im.score);
         Object.assign(slot, { state: 'done', doc, layers: doc.count, h: Math.round(doc.h), warnings: doc.warnings });
       } catch (e) { console.warn(e); Object.assign(slot, { state: 'error', error: e.message }); } finally { if (im) im.end(); }
     }
@@ -167,8 +175,14 @@
     if (p === '/api/ping') return { ok: 'html-to-figma', version: '1.3', build: 'web' };
     if (p === '/api/upload') return openProject(opt.body, q.get('name') || 'site');
     if (p === '/api/convert') {
-      const o = JSON.parse(opt.body), proj = projects.get(o.project); if (!proj) throw new Error('Add the file again.');
-      const tasks = o.pages.filter((x) => proj.files.has(x)).flatMap((x) => { const label = x.replace(/\.html?$/i, ''); return o.widths.map((w) => ({ url: siteUrl(o.project, x), width: w, page: label, name: o.widths.length > 1 ? `${label} – ${w < 600 ? 'Mobile' : w < 1100 ? 'Tablet' : 'Desktop'} ${w}` : label, autoLayout: o.autoLayout !== false })); });
+      const o = JSON.parse(opt.body), named = (label, w) => (o.widths.length > 1 ? `${label} – ${w < 600 ? 'Mobile' : w < 1100 ? 'Tablet' : 'Desktop'} ${w}` : label);
+      if (o.url) {
+        const link = /^https?:\/\//i.test(o.url) ? o.url : 'https://' + o.url; if (!URL.canParse(link) || !new URL(link).hostname.includes('.')) throw new Error('This link is not valid.');
+        const u = new URL(link), label = u.hostname.replace(/^www\./, '') + (u.pathname === '/' ? '' : u.pathname), site = { url: u.href };
+        return addJob({ id: uid(), title: o.url, done: false }, o.widths.map((w) => ({ site, width: w, page: label, name: named(label, w), autoLayout: o.autoLayout !== false })));
+      }
+      const proj = projects.get(o.project); if (!proj) throw new Error('Add the file again.');
+      const tasks = o.pages.filter((x) => proj.files.has(x)).flatMap((x) => { const label = x.replace(/\.html?$/i, ''); return o.widths.map((w) => ({ url: siteUrl(o.project, x), width: w, page: label, name: named(label, w), autoLayout: o.autoLayout !== false })); });
       if (!tasks.length) throw new Error('No page is selected.');
       return addJob({ id: uid(), title: proj.name, done: false }, tasks);
     }
@@ -185,6 +199,7 @@
     if (p === '/api/clip') return j.all || (j.all = ready.length === 1 ? ready[0].clip : await clipboard(ready.map((x) => x.doc)));
     throw new Error('Not found');
   }
+  if (RELAY) document.getElementById('urlForm').hidden = false;
   window.fetch = async (input, opt = {}) => {
     if (typeof input !== 'string' || !input.startsWith('/api/')) return net(input, opt);
     try { const out = await answer(input, opt); return out instanceof Blob || typeof out === 'string' ? new Response(out) : new Response(JSON.stringify(out)); } catch (e) { return new Response(JSON.stringify({ error: e.message }), { status: 400 }); }
