@@ -1,0 +1,9 @@
+The image reader in this folder uses:
+
+- ONNX Runtime Web 1.31.1 (ort.wasm.bundle.min.mjs, ort-wasm-simd-threaded.*)
+  Copyright (c) Microsoft Corporation. MIT License.
+  https://github.com/microsoft/onnxruntime/blob/main/LICENSE
+
+- PP-OCRv5 text models from PaddleOCR (det.onnx, rec.onnx, dict.txt), converted to ONNX
+  Copyright (c) PaddlePaddle Authors. Apache License 2.0.
+  https://github.com/PaddlePaddle/PaddleOCR/blob/main/LICENSE

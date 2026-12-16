@@ -1,0 +1,7 @@
+node_modules/
+*.log
+*.h2f
+.DS_Store
+Thumbs.db
+# The private key of this computer
+app/.key

@@ -1,0 +1,19 @@
+{
+  "name": "html-to-figma-local",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "puppeteer-core": "^24.0.0"
+  },
+  "devDependencies": {
+    "@figit/fig-kiwi": "0.2.0",
+    "esbuild": "^0.25.0",
+    "fontkit": "^3.1.1"
+  }
+}
