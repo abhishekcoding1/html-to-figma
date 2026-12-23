@@ -5,6 +5,3 @@
 .assetsignore
 wrangler.jsonc
 README.md
-START.bat
-app/.key
-app/seo.html

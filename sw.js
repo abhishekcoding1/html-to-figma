@@ -7,7 +7,7 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url); if (url.origin !== location.origin || !/^(GET|HEAD)$/.test(e.request.method)) return;
-  if (/\/app\/engine\/image\/InterVariable[\w-]*\.woff2$/.test(url.pathname)) { e.respondWith(fetch(url.href.replace('/engine/image/', '/engine/fonts/'))); return; }
+  if (/\/web\/engine\/image\/InterVariable[\w-]*\.woff2$/.test(url.pathname)) { e.respondWith(fetch(url.href.replace('/engine/image/', '/engine/fonts/'))); return; }
   e.respondWith(answer(e, url));
 });
 

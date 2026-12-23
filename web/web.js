@@ -40,7 +40,7 @@
   }
 
   // ---------- a page in a hidden frame -> layers ----------
-  let engine = null; const engineCode = () => engine || (engine = net(at('app/engine/capture.js')).then((r) => r.text()));
+  let engine = null; const engineCode = () => engine || (engine = net(at('web/engine/capture.js')).then((r) => r.text()));
   const until = (p, ms, text) => Promise.race([p, nap(ms).then(() => { throw new Error(text); })]);
   function frame(width, height) {
     const f = document.createElement('iframe'), k = Math.min(1, innerWidth / width, innerHeight / height); f.tabIndex = -1; f.setAttribute('aria-hidden', 'true'); f.title = 'Conversion';
@@ -115,7 +115,7 @@
     return google.get(k);
   }
   async function fontFile(family, weight, italic) {
-    const low = family.toLowerCase(); if (low === 'inter') return new Uint8Array(await (await net(at(`app/engine/fonts/InterVariable${italic ? '-Italic' : ''}.woff2`))).arrayBuffer());
+    const low = family.toLowerCase(); if (low === 'inter') return new Uint8Array(await (await net(at(`web/engine/fonts/InterVariable${italic ? '-Italic' : ''}.woff2`))).arrayBuffer());
     if (mine) for (const it of italic ? [' italic', ''] : ['']) for (const w of near(weight)) for (const s of WORDS[w]) { const f = mine.get(plain(family + (s && ' ' + s) + it)); if (f) return new Uint8Array(await (await f.blob()).arrayBuffer()); }
     if (!installed(family)) return null;
     if (/^(arial|times|courier|calibri|cambria|helvetica)/.test(low)) weight = weight >= 600 ? 700 : 400; // the look-alikes have two weights
@@ -140,7 +140,7 @@
 
   // ---------- jobs ----------
   let clipTool = null, drawTool = null;
-  const clipboard = async (docs, o) => (await (clipTool || (clipTool = import(at('app/engine/figclip.mjs'))))).toFigmaClipboard(docs, { fontFile, ...o });
+  const clipboard = async (docs, o) => (await (clipTool || (clipTool = import(at('web/engine/figclip.mjs'))))).toFigmaClipboard(docs, { fontFile, ...o });
   const picture = async (scene, o) => (await (drawTool || (drawTool = import(at('web/preview.mjs'))))).drawScene(scene, o);
   async function finish(slot, doc, score) {
     let scene = null; slot.clip = await clipboard([doc], { onScene: (s) => { scene = s; } });

@@ -29,15 +29,6 @@ Nothing to install. It runs in your browser, best in Google Chrome or Microsoft 
 2. Convert it and press **Copy for Figma**.
 3. Open your Figma file and press Ctrl+V on the canvas.
 
-## Windows version
-
-You can also run it on your own computer. You need Windows, [Node.js](https://nodejs.org) and Google Chrome.
-
-1. Press **Code**, then **Download ZIP**, and unzip it.
-2. Double-click `START.bat`. The first start needs the internet to install a few packages.
-3. The app opens in your browser. Add your file, convert it and press **Copy for Figma**.
-4. Open your Figma file and press Ctrl+V on the canvas.
-
 ## Good to know
 
 - Your files are converted in your own browser. They are not uploaded.
@@ -48,4 +39,4 @@ You can also run it on your own computer. You need Windows, [Node.js](https://no
 - An HTML file needs its CSS and images too, so a ZIP or the whole folder works best.
 - For React, Vite or Next projects, run the build first and add the `dist`, `build` or `out` folder.
 
-The fonts and text-reading models that come with the app have their own licences. They are listed in `app/engine/image/THIRD-PARTY.txt` and `app/engine/fonts/Inter-LICENSE.txt`.
+The fonts and text-reading models that come with the app have their own licences. They are listed in `web/engine/image/THIRD-PARTY.txt` and `web/engine/fonts/Inter-LICENSE.txt`.
