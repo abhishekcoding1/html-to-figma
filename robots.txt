@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://html-to-figma.figmatools.workers.dev/sitemap.xml
+Sitemap: https://html-to-figma.figmatool.workers.dev/sitemap.xml

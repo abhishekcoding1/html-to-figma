@@ -1,6 +1,6 @@
 // The browser-only version. app.js and image.js talk to /api/...; here the page answers those calls itself, without a server.
 (() => {
-  const RELAY = 'https://html-to-figma-relay.figmatools.workers.dev'; // the relay that reads website links (a Cloudflare Worker)
+  const RELAY = 'https://html-to-figma-relay.figmatool.workers.dev'; // the relay that reads website links (a Cloudflare Worker)
   const HERE = new URL('./', location.href), at = (p) => new URL(p, HERE).href, net = window.fetch.bind(window), nap = (ms) => new Promise((r) => setTimeout(r, ms));
   const projects = new Map(), jobs = new Map(), uid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   const MIME = { html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', mp4: 'video/mp4', webm: 'video/webm', txt: 'text/plain; charset=utf-8', xml: 'application/xml', wasm: 'application/wasm' };
