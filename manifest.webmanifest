@@ -1,0 +1,13 @@
+{
+  "name": "HTML to Figma",
+  "short_name": "HTML to Figma",
+  "description": "Turn HTML pages, website links and screenshots into editable Figma layers.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#171b19",
+  "theme_color": "#1f2422",
+  "icons": [
+    { "src": "web/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "web/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
