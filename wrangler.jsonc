@@ -1,5 +1,5 @@
 {
   "name": "html-to-figma",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./", "html_handling": "none", "not_found_handling": "404-page" }
+  "assets": { "directory": "./" }
 }
