@@ -27,7 +27,7 @@ export function createRemote({ relay, engine, frame }) {
   const hits = (range, chars) => range.split(',').some((x) => { const [a, b] = x.trim().replace(/^u\+/i, '').split('-'), lo = parseInt(a.replace(/\?/g, '0'), 16), hi = parseInt((b || a).replace(/\?/g, 'f'), 16); return chars.some((c) => c >= lo && c <= hi); });
 
   async function sheet(url, seen, ref) {
-    if (seen.has(url) || seen.size > 60) return ''; seen.add(url);
+    if (seen.has(url) || seen.size > 250) return ''; seen.add(url);
     const r = await read(url, { ref }).catch(() => null); return r ? imports(await textOf(r.blob), r.url, seen, ref) : '';
   }
   async function imports(css, base, seen, ref) {
@@ -62,6 +62,8 @@ export function createRemote({ relay, engine, frame }) {
     const $$ = (s) => roots.flatMap((x) => [...x.querySelectorAll(s)]), drop = (s) => $$(s).forEach((n) => n.parentNode?.removeChild(n));
     // late styles that a script would switch on
     for (const l of $$('link[rel~=preload][as=style],link[rel~=stylesheet][media=print][onload]')) { l.rel = 'stylesheet'; l.removeAttribute('media'); }
+    // styles that a speed plugin holds back until the visitor moves (rel="stylesheet/lzl-nc" and the like)
+    for (const l of $$('link[rel^=stylesheet][href]')) if (!/(^|\s)stylesheet(\s|$)/i.test(l.rel)) l.rel = 'stylesheet';
     // pictures that a script would load while scrolling
     const LAZY = [['src', ['data-src', 'data-lazy-src', 'data-original', 'data-lazy']], ['srcset', ['data-srcset', 'data-lazy-srcset']]];
     for (const im of $$('img,source')) for (const [a, names] of LAZY) { const v = names.map((x) => im.getAttribute(x)).find(Boolean), now = im.getAttribute(a); if (v && (!now || a !== 'src' || /^data:|placeholder|blank|spacer|lazy/i.test(now))) im.setAttribute(a, v); }
@@ -137,11 +139,21 @@ export function createRemote({ relay, engine, frame }) {
       for (const el of document.querySelectorAll('[src],[href],[poster]')) for (const a of ['src', 'href', 'poster']) { const v = el.getAttribute(a); if (v && el !== bs && !/^([a-z][a-z0-9+.-]*:|#)/i.test(v)) { try { el.setAttribute(a, new URL(v, bs.href).href); } catch { /* leave it */ } } }
       bs.parentNode.removeChild(bs);
     };
+    const wake = () => {
+      const at = { bubbles: true, cancelable: true, view: window, clientX: 8, clientY: 8 }, make = (C, t) => { try { return new (window[C] || Event)(t, at); } catch { return new Event(t, at); } };
+      for (const [C, t] of [['PointerEvent', 'pointermove'], ['MouseEvent', 'mousemove'], ['MouseEvent', 'mouseover'], ['TouchEvent', 'touchstart'], ['KeyboardEvent', 'keydown'], ['WheelEvent', 'wheel']]) {
+        try { document.documentElement.dispatchEvent(make(C, t)); } catch { /* the page does without it */ }
+      }
+      try { dispatchEvent(new Event('scroll')); } catch { /* the page does without it */ }
+    };
     addEventListener('message', async (e) => {
       if (e.source !== boss || !e.data) return;
       if (e.data.h2f === 'bytes') { wait.get(e.data.id)?.(e.data.r); wait.delete(e.data.id); return; }
       if (e.data.h2f !== 'run') return;
       try {
+        // Speed plugins (WP Rocket, LiteSpeed, Perfmatters, Seraph and others) hold the page's scripts until a visitor moves:
+        // one pretend move lets them load everything, as for a person.
+        if (e.data.words !== undefined) wake();
         await quiet(500, 8000); if (e.data.words !== undefined && !healthy(e.data.words, e.data.pics)) throw new Error('weak');
         // A slow pass down the page first, so scroll effects that wait for a frame or two (Webflow, GSAP) run.
         if (e.data.words !== undefined) { const h = document.documentElement, step = Math.max(300, innerHeight * 0.6); for (let y = 0, i = 0; y < h.scrollHeight && i < 40; y += step, i++) { scrollTo(0, y); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 140))); } scrollTo(0, 0); await new Promise((r) => setTimeout(r, 500)); }

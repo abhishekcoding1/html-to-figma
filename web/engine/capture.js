@@ -715,7 +715,9 @@
         return node;
       };
       // Wrapped text that starts mid-line (after a badge, an icon or a float) is cut into one layer per line.
-      if (lines.length > 1 && al === 'LEFT' && lines[0].left > Math.min(...lines.slice(1).map((l) => l.left)) + 2) {
+      // Centred or right-aligned text shares a line with something else when one of its lines is off the centre or the edge.
+      const cx = (box.left + box.right) / 2, shared = al === 'CENTER' ? lines.some((l) => Math.abs((l.left + l.right) / 2 - cx) > 3) : al === 'RIGHT' && !rtl ? lines.some((l) => box.right - l.right > 3) : false;
+      if (lines.length > 1 && ((al === 'LEFT' && lines[0].left > Math.min(...lines.slice(1).map((l) => l.left)) + 2) || shared)) {
         const per = lines.map(() => []);
         for (const n of nodes) {
           const { run } = textStyle(hostOf(n), k, clipFill), key = runKey(run), re = /\S+\s*/g; let m;
@@ -845,7 +847,7 @@
       const M = matrixOf(cs); if (M === 'gone') return null;
       const oq = el.getBoundingClientRect(); let q = oq, rot = 0, restore = null;
       // Rotation: measure the subtree straight, then give the layer the angle.
-      if (M && el instanceof HTMLElement) {
+      if (M && (el instanceof HTMLElement || el instanceof SVGSVGElement)) {
         const ang = Math.atan2(M.b, M.a), s = Math.hypot(M.a, M.b);
         if (Math.abs(ang) > 0.002 && s > 0.01 && !(M.a < 0 && M.d > 0 && Math.abs(M.b) < 0.001)) {
           const old = ['transform', 'rotate', 'scale'].map((p) => [p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p)]);
@@ -894,7 +896,15 @@
       extra.forEach((e) => shift(e, q.left, q.top));
       node.ch = [...extra, ...kids.map((c, i) => ({ ...c, i })).sort((a, b) => a.o - b.o || a.i - b.i).map((c) => c.node)];
       // Slides and drawers parked outside a hidden-overflow box are not part of the picture.
-      if (clips && !/auto|scroll/.test(cs.overflowX + cs.overflowY)) node.ch = node.ch.filter((c) => c.rot || (c.x < q.right && c.x + c.w > q.left && c.y < q.bottom && c.y + c.h > q.top));
+      // A slider track can sit outside while the slides it carries show inside, so what a part carries counts too.
+      if (clips && !/auto|scroll/.test(cs.overflowX + cs.overflowY)) {
+        const meets = (c) => c.x < q.right && c.x + c.w > q.left && c.y < q.bottom && c.y + c.h > q.top;
+        const keep = (list) => list.filter((c) => {
+          if (c.rot || meets(c)) return true; if (c.clip || !c.ch?.length) return false;
+          c.ch = keep(c.ch); return c.ch.length > 0;
+        });
+        node.ch = keep(node.ch);
+      }
       const styled = node.fills || node.stroke || node.fx || node.op !== undefined || node.blend;
       if (!styled && !node.ch.length) return null;
       if (w < 0.5 || h < 0.5) return node.ch.length && !clips ? node.ch : null; // zero-size wrapper: keep its content
@@ -1061,13 +1071,16 @@
     await Promise.race([Promise.all([...document.images].map((i) => (i.complete ? null : new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })))), wait(6000)]);
     const settle = () => { for (const a of document.getAnimations?.() || []) { try { if (Number.isFinite(a.effect?.getComputedTiming().endTime)) a.finish(); } catch { /* ignore */ } } };
     settle(); await wait(50);
-    const undo = []; // scroll reveals that never fired: in-flow content waiting at opacity 0
+    const undo = [], woke = new Set(); // scroll reveals that never fired: in-flow content waiting at opacity 0
     for (const el of document.body.querySelectorAll('*')) {
       if (el instanceof SVGElement || /^(INPUT|LABEL)$/.test(el.nodeName) || el.offsetHeight < 4) continue;
       const cs = getComputedStyle(el), cls = el.className?.toString?.() || '', op = parseFloat(cs.opacity);
       if (op > 0.95 || !/static|relative/.test(cs.position) || el.getAttribute('aria-hidden') === 'true' || /swiper|slick|slide|carousel|modal|tooltip|dropdown/i.test(cls)) continue;
       if (op > 0.01 && !/reveal|aos|wow|fade|animate/i.test(cls)) continue;
-      undo.push([el, el.getAttribute('style')]);
+      // A hidden twin on the very spot of a shown one is the hover look of a button, not content waiting to appear.
+      const b = el.getBoundingClientRect(), twin = [...(el.parentElement?.children || [])].some((s) => { const sc = getComputedStyle(s); if (s === el || woke.has(s) || parseFloat(sc.opacity) < 0.95 || !/static|relative/.test(sc.position)) return false; const r = s.getBoundingClientRect(), ix = Math.min(r.right, b.right) - Math.max(r.left, b.left), iy = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top); const ar = (r.width * r.height) / Math.max(1, b.width * b.height); return ix > 0 && iy > 0 && ar > 0.33 && ar < 3 && ix * iy > 0.5 * Math.min(r.width * r.height, b.width * b.height); });
+      if (twin) continue;
+      undo.push([el, el.getAttribute('style')]); woke.add(el);
       for (const [p, v] of [['transition', 'none'], ['animation', 'none'], ['opacity', '1'], ['transform', 'none'], ['translate', 'none']]) el.style.setProperty(p, v, 'important');
       if (cs.visibility === 'hidden') el.style.setProperty('visibility', 'visible', 'important');
     }
