@@ -2,7 +2,7 @@
 
 Turn web pages and pictures of designs into editable Figma frames. Add a file, press Copy, then press Ctrl+V in Figma.
 
-**Open it here: https://html-to-figma.abhishek-projects.workers.dev**
+**Open it here: https://html-to-figma.abhishek-project.workers.dev**
 
 Or here: https://abhishekcoding1.github.io/html-to-figma/
 

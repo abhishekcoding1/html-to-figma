@@ -1,6 +1,6 @@
 // The browser-only version. app.js and image.js talk to /api/...; here the page answers those calls itself, without a server.
 (() => {
-  const RELAY = 'https://html-to-figma-relay.abhishek-projects.workers.dev'; // the relay that reads website links (a Cloudflare Worker)
+  const RELAY = 'https://html-to-figma-relay.abhishek-project.workers.dev'; // the relay that reads website links (a Cloudflare Worker)
   // A website link opens in the same light or dark look as in the visitor's own browser. Files keep the light look.
   const HERE = new URL('./', location.href), at = (p) => new URL(p, HERE).href, net = window.fetch.bind(window), nap = (ms) => new Promise((r) => setTimeout(r, ms));
   const projects = new Map(), jobs = new Map(), uid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
