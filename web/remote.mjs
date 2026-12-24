@@ -7,6 +7,10 @@ const toB64 = (blob) => new Promise((res, rej) => { const f = new FileReader(); 
 const NEEDS_JS = 'This website draws itself with JavaScript, so its link cannot be read here. Save the page as a file, or add the built ZIP.';
 
 export function createRemote({ relay, engine, frame }) {
+  // Script modules of a page come through the relay at /m/<scheme>/<host>/<path>, so the closed frame may run them.
+  const relayAt = new URL(relay).origin;
+  const mod = (u) => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? `${relayAt}/m/${x.protocol.slice(0, -1)}/${x.host}${x.pathname}${x.search}` : u; } catch { return u; } };
+  const unmod = (u) => { const m = typeof u === 'string' && u.startsWith(relayAt + '/m/') && /^\/m\/(https?)\/([^/]+)(.*)$/.exec(u.slice(relayAt.length)); return m ? `${m[1]}://${m[2]}${m[3] || '/'}` : u; };
   async function read(url, { page = false, ref = '' } = {}) {
     let r; try { r = await fetch(`${relay}?url=${encodeURIComponent(url)}${page ? '&page=1' : ''}${ref ? '&ref=' + encodeURIComponent(ref) : ''}`, { signal: AbortSignal.timeout(30000) }); } catch { throw new Error('The link tool did not answer. Check the internet connection and try again.'); }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'The website did not answer.');
@@ -65,7 +69,7 @@ export function createRemote({ relay, engine, frame }) {
     drop('base,object,embed,meta[http-equiv]'); for (const f of $$('iframe')) { f.removeAttribute('src'); f.removeAttribute('srcdoc'); }
     for (const s of $$('script')) { s.removeAttribute('integrity'); if (s.type !== 'module') s.removeAttribute('crossorigin'); }
     const plain = doc.body.cloneNode(true); plain.querySelectorAll('script,style,noscript,template').forEach((n) => n.parentNode.removeChild(n));
-    const words = plain.textContent.replace(/\s+/g, ' ').trim(), empty = words.length < 60 && plain.querySelectorAll('img,svg,picture,video').length < 3;
+    const words = plain.textContent.replace(/\s+/g, ' ').trim(), empty = words.length < 60 && plain.querySelectorAll('img,svg,picture,video').length < 3, pics = plain.querySelectorAll('img').length;
 
     const seen = new Set(), sheets = $$('link[rel~=stylesheet][href],style'), css = await Promise.all(sheets.map((s) => (s.nodeName === 'STYLE' ? imports(s.textContent, base, seen, home) : sheet(abs(s.getAttribute('href'), base), seen, home))));
     const chars = [...new Set(doc.body.textContent + words.toUpperCase() + 'A')].map((c) => c.codePointAt(0)); for (const m of css.join('').matchAll(/content\s*:\s*["']\\([0-9a-f]{2,6})/gi)) chars.push(parseInt(m[1], 16));
@@ -84,10 +88,24 @@ export function createRemote({ relay, engine, frame }) {
       else if (name === 'srcset' || name === 'imagesrcset') el.setAttribute(name, value.replace(/(^|,\s+|,(?=https?:|\/))\s*([^\s,]\S*)/g, (m, a, u) => (/^data:/.test(u) ? m : `${a ? ', ' : ''}${abs(u, base)}`)));
       else if (name === 'style' && /url\(/.test(value)) el.setAttribute(name, absCss(value, base));
     }
+    // Modules: their files through the relay, and an import map that sends their imports there too.
+    const modules = $$('script[type=module]');
+    if (modules.length) {
+      const origins = new Set([new URL(base).origin]), map = { imports: {}, scopes: {} }, add = (u) => { try { origins.add(new URL(u).origin); } catch { /* not a link */ } };
+      const fix = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => { if (typeof v !== 'string') return [k, v]; const u = abs(v, base); add(u); return [k, mod(u)]; }));
+      for (const old of $$('script[type=importmap]')) { try { const j = JSON.parse(old.textContent); Object.assign(map.imports, fix(j.imports)); for (const [k, v] of Object.entries(j.scopes || {})) map.scopes[mod(abs(k, base))] = fix(v); } catch { /* a broken map is left out */ } old.parentNode.removeChild(old); }
+      for (const m of modules) { const src = m.getAttribute('src'); if (src) { const u = abs(src, base); add(u); m.setAttribute('src', mod(u)); } m.removeAttribute('integrity'); }
+      map.imports[relayAt + '/m/'] = relayAt + '/m/';
+      for (const o of origins) { map.imports[o + '/'] ??= mod(o + '/'); map.scopes[mod(o + '/')] = { ...map.scopes[mod(o + '/')], [relayAt + '/']: mod(o + '/'), [relayAt + '/m/']: relayAt + '/m/' }; }
+      const im = doc.createElement('script'); im.type = 'importmap'; im.textContent = JSON.stringify(map); doc.head.prepend(im);
+    }
     const out = () => (doc.compatMode === 'BackCompat' ? '' : '<!DOCTYPE html>') + doc.documentElement.outerHTML, scripted = $$('script').some((x) => !x.type || /javascript|module/.test(x.type)), live = scripted ? out() : null;
     for (const n of $$('noscript')) { const im = n.querySelector('img'), prev = n.previousElementSibling; if (im && prev && prev.matches('img') && /^data:|^$/.test(prev.getAttribute('src') || '')) prev.replaceWith(im); }
-    drop('noscript,script'); for (const el of $$('*')) for (const { name } of [...el.attributes]) if (/^on/i.test(name)) el.removeAttribute(name);
-    return { url: home, base, words: words.length, live, still: empty ? null : out(), weak: false };
+    // Without scripts, but keeping the small early script that picks the light or dark look (it runs before the page shows).
+    const theme = (x) => (x.parentNode === doc.head || (x.parentNode === doc.body && [...doc.body.children].indexOf(x) < 4)) && !x.src && (!x.type || /javascript/.test(x.type)) && x.textContent.length < 4000 && /theme|dark|color-?scheme/i.test(x.textContent) && /classList|setAttribute|className|dataset/.test(x.textContent) && !/location\s*(\.href)?\s*=|document\.write/.test(x.textContent);
+    drop('noscript'); for (const x of $$('script')) if (!theme(x)) x.parentNode?.removeChild(x);
+    for (const el of $$('*')) for (const { name } of [...el.attributes]) if (/^on/i.test(name)) el.removeAttribute(name);
+    return { url: home, base, words: words.length, pics, live, still: empty ? null : out(), weak: false };
   }
 
   // Runs inside the closed frame, next to the capture engine and before the page's own scripts.
@@ -109,9 +127,9 @@ export function createRemote({ relay, engine, frame }) {
       }
     };
     const quiet = async (idle, max) => { const t0 = performance.now(); let c = -1, t = t0; while (performance.now() - t0 < max) { const k = performance.getEntriesByType('resource').length; if (k !== c) { c = k; t = performance.now(); } else if (performance.now() - t > idle) return; await new Promise((r) => setTimeout(r, 60)); } };
-    const healthy = (words) => {
+    const healthy = (words, pics = 0) => {
       const c = document.body.cloneNode(true); c.querySelectorAll('script,style,noscript,template').forEach((x) => x.parentNode.removeChild(x)); const t = c.textContent.replace(/\s+/g, ' ').trim();
-      return t.length >= words * 0.7 && (t.length >= 60 || c.querySelectorAll('img,svg,canvas,video').length > 2) && !/Application error: a client-side exception|Unexpected Application Error/i.test(t);
+      return t.length >= words * 0.7 && (pics < 4 || c.querySelectorAll('img').length >= pics * 0.6) && (t.length >= 60 || c.querySelectorAll('img,svg,canvas,video').length > 2) && !/Application error: a client-side exception|Unexpected Application Error/i.test(t);
     };
     // The base address is needed by scripts, but it breaks "#icon" links, so it goes before the capture.
     const settle = () => {
@@ -124,7 +142,9 @@ export function createRemote({ relay, engine, frame }) {
       if (e.data.h2f === 'bytes') { wait.get(e.data.id)?.(e.data.r); wait.delete(e.data.id); return; }
       if (e.data.h2f !== 'run') return;
       try {
-        await quiet(500, 8000); if (e.data.words !== undefined && !healthy(e.data.words)) throw new Error('weak');
+        await quiet(500, 8000); if (e.data.words !== undefined && !healthy(e.data.words, e.data.pics)) throw new Error('weak');
+        // A slow pass down the page first, so scroll effects that wait for a frame or two (Webflow, GSAP) run.
+        if (e.data.words !== undefined) { const h = document.documentElement, step = Math.max(300, innerHeight * 0.6); for (let y = 0, i = 0; y < h.scrollHeight && i < 40; y += step, i++) { scrollTo(0, y); await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 140))); } scrollTo(0, 0); await new Promise((r) => setTimeout(r, 500)); }
         await window.__h2f.prepare(); settle(); await quiet(400, 8000);
         const doc = await window.__h2f.capture({ ...e.data.opt, fetchBytes: (u) => (/^(blob|data):/.test(u) ? null : ask(u)) }); send({ h2f: 'done', doc: JSON.parse(JSON.stringify(doc)) }, '*');
       } catch (x) { send({ h2f: 'done', error: x.message }, '*'); }
@@ -138,12 +158,12 @@ export function createRemote({ relay, engine, frame }) {
     let finish, times = 0; const result = new Promise((r) => { finish = r; });
     const on = async (e) => {
       if (e.source !== f.contentWindow || !e.data) return; if (e.data.h2f === 'done') { finish(e.data); return; }
-      if (e.data.h2f === 'bytes') { const r = /^https?:/.test(e.data.u) ? await bytes(e.data.u, page.url) : null; f.contentWindow?.postMessage({ h2f: 'bytes', id: e.data.id, r }, '*'); }
+      if (e.data.h2f === 'bytes') { const u = unmod(e.data.u), r = /^https?:/.test(u) ? await bytes(u, page.url) : null; f.contentWindow?.postMessage({ h2f: 'bytes', id: e.data.id, r }, '*'); }
     };
     const loaded = new Promise((r) => f.addEventListener('load', () => { if (++times === 1) r(); else finish({ error: 'The page moved to another address.' }); }));
     addEventListener('message', on); document.body.append(f);
     try {
-      await Promise.race([loaded, nap(20000)]); f.contentWindow.postMessage({ h2f: 'run', words, opt: { name, autoLayout } }, '*');
+      await Promise.race([loaded, nap(20000)]); f.contentWindow.postMessage({ h2f: 'run', words, pics: page.pics, opt: { name, autoLayout } }, '*');
       const r = await Promise.race([result, nap(words === undefined ? 150000 : 90000).then(() => ({ error: 'This page took too long.' }))]);
       if (r.error) throw new Error(r.error); if (!r.doc) throw new Error('The page is empty.');
       r.doc.url = page.url; return r.doc;

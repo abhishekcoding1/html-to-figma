@@ -1,6 +1,7 @@
 // The browser-only version. app.js and image.js talk to /api/...; here the page answers those calls itself, without a server.
 (() => {
   const RELAY = 'https://html-to-figma-relay.figmatool.workers.dev'; // the relay that reads website links (a Cloudflare Worker)
+  // A website link opens in the same light or dark look as in the visitor's own browser. Files keep the light look.
   const HERE = new URL('./', location.href), at = (p) => new URL(p, HERE).href, net = window.fetch.bind(window), nap = (ms) => new Promise((r) => setTimeout(r, ms));
   const projects = new Map(), jobs = new Map(), uid = () => Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   const MIME = { html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', mp4: 'video/mp4', webm: 'video/webm', txt: 'text/plain; charset=utf-8', xml: 'application/xml', wasm: 'application/wasm' };
@@ -42,9 +43,9 @@
   // ---------- a page in a hidden frame -> layers ----------
   let engine = null; const engineCode = () => engine || (engine = net(at('web/engine/capture.js')).then((r) => r.text()));
   const until = (p, ms, text) => Promise.race([p, nap(ms).then(() => { throw new Error(text); })]);
-  function frame(width, height) {
+  function frame(width, height, scheme = 'light') {
     const f = document.createElement('iframe'), k = Math.min(1, innerWidth / width, innerHeight / height); f.tabIndex = -1; f.setAttribute('aria-hidden', 'true'); f.title = 'Conversion';
-    f.style.cssText = `position:fixed;left:0;top:0;border:0;width:${width}px;height:${height}px;transform-origin:0 0;transform:scale(${k});opacity:0;pointer-events:none;z-index:-1;color-scheme:light`; return f;
+    f.style.cssText = `position:fixed;left:0;top:0;border:0;width:${width}px;height:${height}px;transform-origin:0 0;transform:scale(${k});opacity:0;pointer-events:none;z-index:-1;color-scheme:${scheme}`; return f;
   }
   // Pictures from other websites: read them when that website allows it.
   async function fetchBytes(u, ref) {
@@ -70,7 +71,7 @@
   }
 
   // ---------- a website link ----------
-  let linkTool = null; const links = async () => linkTool || (linkTool = (await import(at('web/remote.mjs'))).createRemote({ relay: RELAY, engine: engineCode, frame }));
+  let linkTool = null; const links = async () => linkTool || (linkTool = (await import(at('web/remote.mjs'))).createRemote({ relay: RELAY, engine: engineCode, frame: (w, h) => frame(w, h, matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') }));
   async function captureLink(t) {
     const tool = await links(); t.site.page = t.site.page || tool.load(t.site.url); const page = await t.site.page;
     const doc = await tool.capture(page, { name: t.name, width: t.width, autoLayout: t.autoLayout, bytes: fetchBytes }); doc.page = t.page; doc.width = t.width; return doc;
@@ -121,18 +122,28 @@
     if (/^(arial|times|courier|calibri|cambria|helvetica)/.test(low)) weight = weight >= 600 ? 700 : 400; // the look-alikes have two weights
     return /symbol|nirmala|yahei/.test(low) ? null : googleFont(LIKE[low] || family, weight, italic);
   }
+  // Fonts whose free twin has the very same letter widths (Arial and Arimo, Times New Roman and Tinos...): no need to ask for them.
+  const SAME = /^(arial|helvetica|helvetica neue|times new roman|times|courier new|courier|calibri|cambria|georgia)$/;
   // The fonts of this computer that the design really shows, not the ones it only lists as a spare.
   function note(doc) {
-    const have = new Set((doc.fonts?.faces || []).map((x) => x.fam)), walk = (n) => { for (const r of n.runs || []) for (const c of r.f.css || []) { const low = c.toLowerCase(); if (have.has(low) || low === 'inter') break; if (installed(c)) { asked.add(c); break; } } (n.ch || []).forEach(walk); }; walk(doc.root);
+    const have = new Set((doc.fonts?.faces || []).map((x) => x.fam)), walk = (n) => { for (const r of n.runs || []) for (const c of r.f.css || []) { const low = c.toLowerCase(); if (have.has(low) || low === 'inter') break; if (installed(c)) { if (!SAME.test(low)) asked.add(c); break; } } (n.ch || []).forEach(walk); }; walk(doc.root);
   }
   // Offers exact letters when a design uses fonts of this computer.
   function offer(panel, again) {
     panel.querySelector('.fonts')?.remove(); const names = [...asked]; if (mine || !names.length || !window.queryLocalFonts) return;
     const p = document.createElement('div'), t = document.createElement('p'), b = document.createElement('button'); p.className = 'fonts'; t.setAttribute('role', 'status');
-    t.textContent = `This design uses ${names.slice(0, 3).join(', ')} from your computer. Allow your fonts to get the exact letters. Without them a similar font is drawn.`;
+    const list = names.slice(0, 3).join(', '), one = names.length === 1;
+    t.textContent = `This design uses ${list} from your computer. Press Use my fonts and choose Allow to get the exact letters. Without ${one ? 'it' : 'them'}, a similar font is used.`;
     b.className = 'btn'; b.type = 'button'; b.textContent = 'Use my fonts';
     b.onclick = async () => {
-      b.disabled = true; try { await readFonts(); } catch { b.disabled = false; t.textContent = 'The browser did not allow your fonts. Press the icon left of the web address, allow "Fonts", and try again.'; return; }
+      b.disabled = true;
+      try { await readFonts(); } catch {
+        b.disabled = false; const state = await navigator.permissions.query({ name: 'local-fonts' }).then((x) => x.state, () => 'denied');
+        t.textContent = state === 'denied'
+          ? 'Fonts are blocked for this site. Click the icon left of the web address, open Site settings, set Fonts to Allow, then reload this page.'
+          : 'The browser did not get an answer. Press Use my fonts again and choose Allow in the small window that opens.';
+        return;
+      }
       b.textContent = 'Drawing the text again…'; try { await again(); p.remove(); toast('Done. The text now uses your own fonts.'); } catch (e) { b.remove(); t.textContent = e.message; }
     };
     p.append(t, b); panel.querySelector('.note').after(p);
